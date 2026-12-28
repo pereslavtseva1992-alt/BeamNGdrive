@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Drift 92</title>
+<meta name="claude:search" content="Drift 92 is a 3D browser driving game in Russian: 20 cars, four large free-roam maps (proving ground, mountain with a cliff, city with traffic, hill road with traffic), drifting physics and cars that crumple, lose panels, glass and wheels. Touch and keyboard controls, landscape. Similar in spirit to crash and drift sandbox games.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#d8322b"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Drift 92">
+<!--HEAD-->
+<style>
+/*FONTS*/
+:root{color-scheme:light;--ink:#15171c;--paper:#f6f4ee;--red:#d8322b;--teal:#0f8f88;--vio:#4b2a7b;--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#15171c}
+body{font:500 15px/1.35 Rubik,system-ui,sans-serif;color:var(--ink);-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;position:fixed;inset:0}
+#root{position:absolute;left:0;top:0;width:100vw;height:100vh;height:100dvh;overflow:hidden}
+#root.rot{width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg);--sl:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-left,0px)}
+canvas#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.scr{position:absolute;inset:0;display:none;padding:calc(14px + var(--st)) calc(20px + var(--sr)) calc(14px + var(--sb)) calc(20px + var(--sl))}
+.scr.show{display:flex}
+h1,h2,.btn,.spd,.pts,.nm{font-family:"Russo One",Rubik,Impact,sans-serif;font-weight:400;margin:0;line-height:1.02}
+h2{font-size:26px}
+.btn{display:flex;align-items:center;justify-content:center;min-height:48px;padding:10px 20px;background:var(--paper);font-size:17px;text-align:center}
+.btn:active{transform:translateY(1px)}.btn.red{background:var(--red);color:#fff}.btn.teal{background:var(--teal);color:#fff}.btn.vio{background:var(--vio);color:#fff}.btn.ink{background:var(--ink);color:#fff}
+#menu{justify-content:space-between;align-items:stretch;pointer-events:none}#menu>*{pointer-events:auto}
+#menu .ttl{align-self:flex-start}#menu h1{font-size:clamp(42px,13vh,92px);color:var(--red);transform:skewX(-8deg);transform-origin:0 100%}
+#menu .side{width:min(330px,40%);display:flex;flex-direction:column;justify-content:center;gap:8px}
+#menu .side .btn{justify-content:flex-start;min-height:clamp(46px,14vh,62px)}#menu .play{font-size:28px;min-height:clamp(58px,19vh,84px)!important;justify-content:center!important}
+.sel{background:var(--paper);padding:8px 14px;font-size:14px}.sel b{font-weight:500}
+#garage{flex-direction:column;justify-content:space-between;pointer-events:none}#garage>*{pointer-events:auto}
+.row{display:flex;gap:8px;align-items:center}.sp{flex:1}
+.views .btn{min-height:44px;font-size:14px;padding:8px 14px}
+.arr{position:absolute;top:36%;width:54px;height:72px;font-size:30px}.arr.l{left:calc(20px + var(--sl))}.arr.r{right:calc(20px + var(--sr))}
+.card{background:var(--paper);padding:10px 14px;min-width:270px}.card .nm{font-size:24px}.card p{margin:3px 0 0;font-size:14px}
+.sw{display:flex;gap:6px;flex-wrap:wrap;background:var(--paper);padding:8px;max-width:280px}.sw button{width:36px;height:30px;border:2px solid #0003}.sw button.on{border:3px solid var(--ink);box-shadow:inset 0 0 0 2px #fff}
+.strip{display:flex;gap:6px;overflow-x:auto;touch-action:pan-x;scrollbar-width:none;scroll-snap-type:x proximity}.strip::-webkit-scrollbar{display:none}.rot .strip{touch-action:pan-y}
+.strip button{flex:0 0 112px;background:var(--paper);padding:4px 6px;text-align:left;font-size:13px;scroll-snap-align:center}.strip svg{display:block;width:100%;height:32px;fill:#7b7f86}.strip button.on{background:var(--ink);color:#fff}.strip button.on svg{fill:var(--paper)}
+#maps{flex-direction:column;gap:12px;background:var(--teal)}#maps h2{color:#fff}
+.mapg{flex:1;min-height:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.mapg button{background:var(--paper);display:flex;flex-direction:column;text-align:left;min-height:0;overflow:hidden}.mapg .im{flex:1;min-height:60px;width:100%;background-size:cover;background-position:center}.mapg div.tx{padding:8px 12px 10px;font-size:13px}.mapg .nm{font-size:19px;display:block;margin-bottom:3px}.mapg button.on{outline:5px solid var(--red)}
+.sheet{flex-direction:column;gap:12px;background:#15171ccc;color:#fff;align-items:center;justify-content:center}.sheet .box{background:var(--paper);color:var(--ink);padding:16px 20px;width:min(700px,100%);max-height:100%;overflow:auto;touch-action:pan-y}.rot .sheet .box{touch-action:pan-x}
+.set{display:grid;grid-template-columns:auto 1fr;gap:9px 18px;align-items:center;margin:10px 0}.seg{display:flex;gap:6px;flex-wrap:wrap}.seg button{min-height:44px;padding:6px 14px;background:#dedbd1}.seg button.on{background:var(--ink);color:#fff}input[type=range]{width:100%;height:36px;accent-color:var(--red);touch-action:none}.keys{font-size:14px;margin:8px 0}
+.pg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}.pg .btn{background:#dedbd1;padding:8px}.pg .btn.red{background:var(--red)}
+#hud{padding:0;pointer-events:none}#hud>*{position:absolute}#hud button,#hud .ped{pointer-events:auto}
+.top{top:calc(10px + var(--st));left:calc(14px + var(--sl));display:flex;gap:7px}.top button{height:44px;padding:0 13px;background:#f6f4eee0;font-size:14px}
+.ped{display:flex;align-items:center;justify-content:center;background:#f6f4eec8;font-family:"Russo One",sans-serif;touch-action:none}.ped.on{background:var(--ink);color:#fff}
+.stl{left:calc(16px + var(--sl));bottom:calc(16px + var(--sb));display:flex;gap:10px}.stl .ped{width:clamp(76px,12vw,104px);height:clamp(84px,25vh,112px);font-size:38px}
+.pdl{right:calc(16px + var(--sr));bottom:calc(16px + var(--sb));display:flex;gap:10px;align-items:flex-end}.pdl .ped{font-size:15px}.pdl .g{width:clamp(76px,11vw,96px);height:clamp(112px,36vh,152px);background:#0f8f88d8;color:#fff}.pdl .b{width:clamp(74px,10vw,92px);height:clamp(84px,26vh,112px)}.pdl .h{width:clamp(70px,9vw,86px);height:clamp(64px,19vh,84px);background:#d8322bd8;color:#fff}.pdl .on{background:var(--ink)!important}
+.dash{left:50%;bottom:calc(10px + var(--sb));transform:translateX(-50%);text-align:center;color:#fff;text-shadow:0 1px 4px #000a}.spd{font-size:clamp(34px,12vh,54px)}.dash small{font-size:13px}.rpm{width:150px;height:6px;background:#0007;margin:4px auto 2px}.rpm i{display:block;height:100%;background:var(--red);width:0}
+.dmg{top:calc(10px + var(--st));right:calc(14px + var(--sr));display:flex;gap:8px;align-items:flex-start}.dmg svg{width:62px;height:104px;background:#f6f4eee0}.dmg canvas{width:104px;height:104px}
+.why{top:calc(120px + var(--st));right:calc(14px + var(--sr));background:var(--red);color:#fff;padding:4px 10px;font-size:13px;display:none}
+.pts{top:calc(62px + var(--st));left:50%;transform:translateX(-50%);color:#fff;font-size:28px;text-align:center;text-shadow:0 1px 5px #000b;white-space:nowrap}.pts small{display:block;font:500 14px Rubik,sans-serif}
+.msg{top:26%;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:8px 16px;display:none;white-space:nowrap}
+#insp{pointer-events:none;flex-direction:column;justify-content:space-between}#insp button{pointer-events:auto}#insp .row{justify-content:center;flex-wrap:wrap}#insp .btn.on{background:var(--red);color:#fff}
+#load{background:var(--red);color:#fff;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:5}#load h1{font-size:64px;transform:skewX(-8deg)}
+#turn{position:absolute;inset:0;z-index:9;display:none;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:var(--red);color:#fff;text-align:center;padding:28px}#turn.show{display:flex}#turn svg{width:110px}#turn h2{font-size:30px}#turn p{margin:0;max-width:300px;font-size:16px}
+#fps{right:calc(14px + var(--sr));top:calc(150px + var(--st));color:#fff;font-size:13px;text-shadow:0 1px 3px #000}
+@media(hover:hover) and (pointer:fine){.pdl .g:hover,.pdl .h:hover{filter:brightness(1.06)}}
+@media(max-height:360px){.card p.d{display:none}.strip svg{height:22px}.pg .btn{min-height:44px}h2{font-size:22px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<div id="root"><canvas id="gl"></canvas>
+<section class="scr" id="menu"><div class="ttl"><h1>DRIFT 92</h1></div><div class="side"><button class="btn" data-go="garage">ВЫБРАТЬ МАШИНУ</button><button class="btn" data-go="maps">ВЫБРАТЬ КАРТУ</button><button class="btn" data-go="settings">НАСТРОЙКИ</button><button class="btn red play" data-do="play">ИГРАТЬ</button><div class="sel"><b id="selCar"></b><br><span id="selMap"></span></div></div></section>
+<section class="scr" id="garage"><div class="row views"><button class="btn ink" data-go="menu">Назад</button><span class="sp"></span><button class="btn" data-view="0">Спереди</button><button class="btn" data-view="1">Сбоку</button><button class="btn" data-view="2">Сзади</button><button class="btn" data-view="3">Сверху</button></div><button class="btn arr l" data-car="-1" aria-label="Предыдущая машина">◀</button><button class="btn arr r" data-car="1" aria-label="Следующая машина">▶</button><div><div class="row" style="align-items:flex-end;margin-bottom:8px"><div class="card"><span class="nm" id="gName"></span><p id="gA"></p><p class="d" id="gB"></p></div><div class="sw" id="colors"></div><span class="sp"></span><button class="btn red" id="pick" style="min-height:64px;font-size:22px">ВЫБРАТЬ</button></div><div class="strip" id="strip"></div></div></section>
+<section class="scr" id="maps"><div class="row"><button class="btn ink" data-go="menu">Назад</button><h2>Куда едем?</h2></div><div class="mapg" id="mapg"></div></section>
+<section class="scr" id="hud"><div class="top"><button data-do="pause">Пауза</button><button data-do="cam" id="camB">Камера</button><button data-do="repair">Ремонт</button><button data-do="recover">На колёса</button><button data-do="insp">Осмотр</button></div>
+<div class="stl"><div class="ped" data-act="left" role="button" aria-label="Влево">◀</div><div class="ped" data-act="right" role="button" aria-label="Вправо">▶</div></div>
+<div class="pdl"><div class="ped h" data-act="hand" role="button">Ручник</div><div class="ped b" data-act="brake" role="button">Тормоз</div><div class="ped g" data-act="gas" role="button">Газ</div></div>
+<div class="dash"><div class="spd" id="spd">0</div><small>км/ч, передача <span id="gear">1</span></small><div class="rpm"><i id="rpm"></i></div></div>
+<div class="dmg"><canvas id="mini" width="208" height="208"></canvas><svg viewBox="0 0 62 104" id="dsvg" aria-label="Состояние машины"><path id="dBody" d="M16 14Q31 4 46 14L48 90Q31 99 14 90Z" fill="#c9c5ba"/><rect id="d0" x="8" y="18" width="8" height="18" rx="2"/><rect id="d1" x="46" y="18" width="8" height="18" rx="2"/><rect id="d2" x="8" y="68" width="8" height="18" rx="2"/><rect id="d3" x="46" y="68" width="8" height="18" rx="2"/><rect id="dE" x="22" y="15" width="18" height="17" rx="2"/><rect id="dT" x="26" y="40" width="10" height="20" rx="2"/></svg></div>
+<div class="why" id="why"></div><div class="pts" id="pts"></div><div class="msg" id="msg"></div><div id="fps"></div></section>
+<section class="scr" id="insp"><div class="row"><button class="btn ink" data-do="inspx">Вернуться за руль</button></div><div class="row"><button class="btn" data-ts="0">Стоп</button><button class="btn" data-ts="0.1">Время ×0,1</button><button class="btn" data-ts="0.3">Время ×0,3</button><button class="btn" data-ts="1">Время ×1</button><button class="btn" data-zoom="-1">Ближе</button><button class="btn" data-zoom="1">Дальше</button></div></section>
+<section class="scr sheet" id="pause"><div class="box"><h2>Пауза</h2><p id="pInfo" style="margin:6px 0 0"></p><div class="pg"><button class="btn red" data-do="resume">Продолжить</button><button class="btn" data-do="repairx">Ремонт</button><button class="btn" data-do="restart">К старту карты</button><button class="btn" data-do="insp">Осмотр</button><button class="btn" data-go="settings">Настройки</button><button class="btn" data-do="menu">Главное меню</button></div></div></section>
+<section class="scr sheet" id="settings"><div class="box"><div class="row"><h2>Настройки</h2><span class="sp"></span><button class="btn ink" data-do="back">Готово</button></div><div class="set"><span>Графика</span><div class="seg" id="sQ"><button data-v="low">Низкая</button><button data-v="medium">Средняя</button><button data-v="high">Высокая</button></div><span>Звук</span><div class="seg" id="sS"><button data-v="1">Включён</button><button data-v="0">Выключен</button></div><label for="vol">Громкость</label><input type="range" id="vol" min="0" max="100"><span>Помощь в заносе</span><div class="seg" id="sA"><button data-v="1">Включена</button><button data-v="0">Выключена</button></div><span>Счётчик FPS</span><div class="seg" id="sF"><button data-v="1">Показать</button><button data-v="0">Скрыть</button></div><span>Экран</span><div class="seg"><button data-do="full">На весь экран</button></div></div><p class="keys">Клавиатура: WASD или стрелки — езда, пробел — ручник, R — поставить на колёса, F — ремонт, C — камера, V — осмотр, Esc — пауза.</p></div></section>
+<section class="scr" id="load"><h1>DRIFT 92</h1><div id="lt">Загружаю…</div></section></div>
+<div id="turn"><svg viewBox="0 0 110 110" fill="none" stroke="#fff" stroke-width="5" aria-hidden="true"><rect x="36" y="12" width="38" height="68" rx="6" opacity=".45"/><rect x="18" y="52" width="74" height="40" rx="6"/><path d="M84 18q14 8 14 24m-7-7 7 8 7-8"/></svg><h2>Поверните телефон</h2><p>Игра рассчитана на горизонтальный экран. Если поворот заблокирован, включите игру боком.</p><button class="btn" id="rotB">Повернуть игру</button></div>
+<script type="module">/*APP*/</script>
+</body></html>
