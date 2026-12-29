@@ -1,7 +1,10 @@
 import * as THREE from 'three';
-import { buildBody, buildWheel, mergeByMat } from './carbody.js';
+import { buildBody, buildSteer, buildWheel, mergeByMat, seatOf } from './carbody.js';
+import { Cockpit } from './cockpit.js';
+import { Bricks } from './bricks.js';
 import { Debris } from '../physics/world.js';
 import { GROUPS, matchRotation } from '../physics/soft.js';
+import { jetSpots } from '../physics/flight.js';
 const cache = {}, dist = (r, a, b) => Math.hypot(r[a * 3] - r[b * 3], r[a * 3 + 1] - r[b * 3 + 1], r[a * 3 + 2] - r[b * 3 + 2]); const T = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), M2 = new THREE.Matrix4();
 export const mats = {};
 let crackTex = [];
@@ -14,6 +17,10 @@ export function initMats(hi) {
   mats.tail = new THREE.MeshStandardMaterial({ color: 0xa30d12, emissive: 0xd01010, emissiveIntensity: 0.35, roughness: 0.3, side: THREE.DoubleSide });
   crackTex = [makeCrack(1), makeCrack(2)];
   mats.crack = crackTex.map((map, i) => new THREE.MeshStandardMaterial({ color: i ? 0x9fb0b4 : 0x1a2528, map: null, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.55, transparent: true, opacity: i ? 0.8 : 0.68, roughness: 0.25, side: THREE.DoubleSide, depthWrite: false }));
+  mats.flame = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { k: { value: 1 } }, vertexShader: 'varying float h;varying float e;void main(){h=uv.y;vec4 m=modelViewMatrix*vec4(position,1.);vec3 n=normalize(normalMatrix*normal);e=abs(dot(n,normalize(-m.xyz)));gl_Position=projectionMatrix*m;}', fragmentShader: 'varying float h;varying float e;uniform float k;void main(){float a=pow(h,1.4)*(.5+.5*e)*k;gl_FragColor=vec4(mix(vec3(.12,.42,1.),vec3(.8,.95,1.),h*h*e)*a,a);}' });
+  mats.liner = new THREE.MeshStandardMaterial({ color: 0x2b2c30, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.5 });
+  mats.glassIn = new THREE.MeshStandardMaterial({ color: 0x9fb8bd, roughness: 0.1, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false });
+  mats.crackIn = crackTex.map((map) => new THREE.MeshBasicMaterial({ map, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false }));
   mats.hi = hi;
 }
 const paints = {}; export const paint = (c) => paints[c + mats.hi] || (paints[c + mats.hi] = mats.hi ? new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.42, metalness: 0.35, clearcoat: 1, clearcoatRoughness: 0.08, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.3, side: THREE.DoubleSide }));
@@ -25,11 +32,15 @@ function template(v) {
 }
 // Видимая машина. Целый трафик рисуется слитой сеткой; после первого смятия она заменяется на полную
 export class CarView {
-  constructor(scene, v, color, full = true) { this.scene = scene; this.v = v; this.color = color || v.color || v.spec.color; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); scene.add(this.root); this.t = template(v); this.debris = []; this.ver = -1; this.dver = -1; this.fullOn = false; this.wheels = v.wheels.map((h) => { const g = new THREE.Group(), m = new THREE.Mesh(this.t.wheel, mats.wheel); m.castShadow = true; g.add(m); g.userData.m = m; if (h.x < 0) m.scale.x = -1; this.root.add(g); return g; }); this.tail = mats.tail.clone(); full ? this.makeFull() : this.makeLite(); }
+  constructor(scene, v, color, full = true) { this.scene = scene; this.v = v; this.color = color || v.color || v.spec.color; this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); scene.add(this.root); this.t = template(v); this.debris = []; this.ver = -1; this.dver = -1; this.fullOn = false; this.wheels = v.wheels.map((h) => { const g = new THREE.Group(), m = new THREE.Mesh(this.t.wheel, mats.wheel); m.castShadow = true; g.add(m); g.userData.m = m; if (h.x < 0) m.scale.x = -1; this.root.add(g); return g; }); this.tail = mats.tail.clone(); if (full) { const k = (this.seat = seatOf(v.spec)), g = (this.steer = new THREE.Group()), m = new THREE.Mesh((cache.steer ||= buildSteer()), mats.trim); g.add(m); g.position.set(k.x, k.y, k.z); g.rotation.x = 0.32; this.body.add(g); } if (v.flight) this.makeJets(); if (v.spec.bricks) this.bricks = new Bricks(scene, v, this.color); full ? this.makeFull() : this.makeLite(); }
   mat(k) { return k === 'paint' ? paint(this.color) : k === 'tail' ? this.tail : mats[k]; }
   makeLite() { this.lite = this.t.merged.map(({ mat, geo }) => { const m = new THREE.Mesh(geo, this.mat(mat)); m.castShadow = mat === 'paint'; m.receiveShadow = false; if (mat === 'glass') m.renderOrder = 2; m.userData.k = mat; this.body.add(m); return m; }); }
   makeFull() { if (this.fullOn) return; this.fullOn = true; if (this.lite) { for (const m of this.lite) this.body.remove(m); this.lite = null; } this.parts = {}; for (const g of this.t.list) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(g.rest.slice(), 3)); geo.setAttribute('normal', g.geo.attributes.normal.clone()); for (const k of ['color', 'uv']) if (g.geo.attributes[k]) geo.setAttribute(k, g.geo.attributes[k]); geo.setIndex(g.geo.index); const m = new THREE.Mesh(geo, this.mat(g.mat)); m.castShadow = g.mat === 'paint'; m.receiveShadow = mats.hi && g.mat !== 'glass'; m.frustumCulled = false; m.userData = { g, k: g.mat }; if (g.mat === 'glass') m.renderOrder = 2; (this.parts[g.part] ||= new THREE.Group()).add(m); } for (const k in this.parts) { this.parts[k].matrixAutoUpdate = false; this.body.add(this.parts[k]); } this.ver = -1; }
-  setColor(c) { this.color = c; this.root.traverse((m) => { if (m.userData?.k === 'paint') m.material = paint(c); }); }
+  makeJets() { const v = this.v, s = v.spec, g = (this.jg = new THREE.CylinderGeometry(0.19, 0.07, 1, 18, 1, true)); g.translate(0, -0.5, 0); this.jets = [...jetSpots(s).map(([x, z]) => [x, s.gc - 0.03, z, 0]), ...[-1, 1].map((k) => [k * v.shape.wr * 0.42, s.gc + 0.22, v.shape.zR - 0.03, Math.PI / 2])].map(([x, y, z, r], i) => { const m = new THREE.Mesh(g, mats.flame.clone()); m.position.set(x, y, z); m.rotation.x = r; m.renderOrder = 6; m.visible = false; if (i > 3) m.scale.x = m.scale.z = 0.42; this.body.add(m); return m; }); }
+  flames() { const v = this.v, f = v.flight, w = v.m * 9.81; this.jets.forEach((m, i) => { const q = i < 4 ? f.f[i] / w * 4 : f.push / w * 1.6, n = 0.9 + Math.random() * 0.2; m.visible = q > 0.06; m.scale.y = Math.min(1.5, (i < 4 ? 0.7 : 1.3) * q) * n; m.material.uniforms.k.value = Math.min(1.5, 0.5 + q * 0.6) * n; }); }
+  // Из салона стёкла прозрачнее, чтобы была видна дорога
+  setInside(on, map) { if (this.inside === on) return; this.inside = on; if (on && !this.pit) { this.pit = new Cockpit(this.v, map); this.body.add(this.pit.root); } if (this.pit) this.pit.root.visible = on; for (const m of this.parts?.shell?.children || []) if (m.userData.k === 'paint') m.material = on && !this.v.spec.open ? mats.liner : paint(this.color); this.dver = -1; this.bricks?.setInside(on); }
+  setColor(c) { this.color = c; this.bricks?.setColor(c); this.root.traverse((m) => { if (m.userData?.k === 'paint') m.material = paint(c); }); }
   // Сетка повторяет узлы: у каждой детали своя система отсчёта, поэтому двери и капот могут болтаться и отлетать
   deform() {
     const v = this.v, B = v.soft, T = B.T, n = T.n, L = (this.L ||= new Float64Array(n * 3)), D = (this.D ||= new Float32Array(n * 3)), P = (this.P ||= new Float64Array(n * 3).fill(99)), R = v.R, x = B.x; this.gq ||= GROUPS.map(() => [0, 0, 0, 1]);
@@ -43,16 +54,19 @@ export class CarView {
   // Металл рвётся: сильно растянутые треугольники обшивки исчезают
   tear(m, a, r) { const I = m.geometry.index.array, n = I.length; let own = m.userData.own; for (let t = 0; t < n; t += 3) { const p = I[t], q = I[t + 1], s = I[t + 2]; if (p === q) continue; let bad = false; for (const [i, j] of [[p, q], [q, s], [s, p]]) { const x = a[i * 3] - a[j * 3], y = a[i * 3 + 1] - a[j * 3 + 1], z = a[i * 3 + 2] - a[j * 3 + 2], d = x * x + y * y + z * z; if (d < 0.02) continue; const u = r[i * 3] - r[j * 3], w = r[i * 3 + 1] - r[j * 3 + 1], h = r[i * 3 + 2] - r[j * 3 + 2]; if (d > 6 * (u * u + w * w + h * h) + 0.012) { bad = true; break; } } if (!bad) continue; if (!own) { m.userData.src = m.geometry.index; m.geometry.setIndex(m.geometry.index.clone()); own = m.userData.own = true; } const K = m.geometry.index.array; K[t] = K[t + 1] = K[t + 2] = p; m.geometry.index.needsUpdate = true; } }
   dropWheel(world, i) { const v = this.v, h = v.wheels[i], P = v.toWorld(h.x + Math.sign(h.x) * 0.15, v.spec.wr, h.z, [0, 0, 0]), g = new THREE.Group(), m = new THREE.Mesh(this.t.wheel, mats.wheel); m.castShadow = true; g.add(m); const R = v.R, s = Math.sign(h.x) * 2.5; const d = new Debris(P, [...v.q], [v.v[0] + R[0] * s, v.v[1] + 1.5, v.v[2] + R[6] * s], [v.w[0] + R[0] * h.omega * 0.5, v.w[1], v.w[2] + R[6] * h.omega * 0.5], [v.spec.ww / 2, v.spec.wr * 0.75, v.spec.wr * 0.75], 20, 'wheel'); world.debris.push(d); this.scene.add(g); this.debris.push({ d, g }); this.wheels[i].visible = false; }
-  restore(world) { for (const o of this.debris) { this.scene.remove(o.g); const i = world ? world.debris.indexOf(o.d) : -1; if (i >= 0) world.debris.splice(i, 1); } this.debris.length = 0; for (const w of this.wheels) w.visible = true; this.P?.fill(99); this.gq = null; if (this.parts) for (const k in this.parts) for (const m of this.parts[k].children) if (m.userData.own) { m.geometry.setIndex(m.userData.src); m.userData.own = false; } this.dver = -1; }
-  onEvent(e, world) { if (e.type === 'panel') this.makeFull(); else if (e.type === 'wheel') this.dropWheel(world, e.i); }
-  update(dt) {
+  restore(world) { this.bricks?.restore(world); for (const o of this.debris) { this.scene.remove(o.g); const i = world ? world.debris.indexOf(o.d) : -1; if (i >= 0) world.debris.splice(i, 1); } this.debris.length = 0; for (const w of this.wheels) w.visible = true; this.P?.fill(99); this.gq = null; if (this.parts) for (const k in this.parts) for (const m of this.parts[k].children) if (m.userData.own) { m.geometry.setIndex(m.userData.src); m.userData.own = false; } this.dver = -1; }
+  onEvent(e, world) { if (e.type === 'hit') return this.bricks?.hit(e, world); if (e.type === 'panel') this.makeFull(); else if (e.type === 'wheel') this.dropWheel(world, e.i); }
+  update(dt, world) {
     const v = this.v, r = this.root; r.position.set(v.pos[0], v.pos[1], v.pos[2]); r.quaternion.set(v.q[0], v.q[1], v.q[2], v.q[3]); this.body.position.set(-v.com[0], -v.com[1], -v.com[2]);
     if (!this.fullOn && !v.rail && (v.soft.plastic > 0 || v.contactsN > 0)) this.makeFull();
     if (this.fullOn) { if (!v.rail && !(v.sleep && this.slept)) { this.deform(); this.slept = v.sleep; } else if (v.rail && this.P?.[0] !== 99 && this.wasSoft) { v.sync(); this.deform(); } this.wasSoft = !v.rail;
-      if (this.dver !== v.damageVersion) { this.dver = v.damageVersion; for (const k in v.glass) { const G = this.parts[k]; if (!G) continue; const s = v.glass[k].state; G.visible = s < 3; for (const m of G.children) m.material = s === 0 ? mats.glass : mats.crack[Math.min(1, s - 1)]; } } }
+      if (this.dver !== v.damageVersion) { this.dver = v.damageVersion; for (const k in v.glass) { const G = this.parts[k]; if (!G) continue; const s = v.glass[k].state; G.visible = s < 3; for (const m of G.children) m.material = s === 0 ? (this.inside ? mats.glassIn : mats.glass) : (this.inside ? mats.crackIn : mats.crack)[Math.min(1, s - 1)]; } } }
     v.wheels.forEach((h, i) => { const g = this.wheels[i]; if (!h.attached) { g.visible = false; return; } g.position.set(h.x + h.shift[0] - v.com[0], v.spec.wr + h.comp - v.com[1], h.z + h.shift[2] - v.com[2]); g.rotation.set(0, h.steer, h.camber, 'YXZ'); g.userData.m.rotation.x = h.spin; });
     this.tail.emissiveIntensity = v.input.brake > 0.05 && !v.reverse || v.input.hand || (v.rail && v.braking) ? 1.6 : 0.35;
+    if (this.inside) this.pit.update(dt);
+    if (this.steer) this.steer.children[0].rotation.z = -(v.steer || 0) * 3.2;
+    this.bricks?.update(world); if (this.jets) this.flames();
     for (const o of this.debris) { o.g.position.set(...o.d.pos); o.g.quaternion.set(...o.d.q); }
   }
-  dispose(world) { this.restore(world); this.scene.remove(this.root); if (this.parts) for (const k in this.parts) for (const m of this.parts[k].children) m.geometry.dispose(); this.tail.dispose(); }
+  dispose(world) { this.restore(world); this.bricks?.dispose(world); this.scene.remove(this.root); if (this.parts) for (const k in this.parts) for (const m of this.parts[k].children) m.geometry.dispose(); this.tail.dispose(); this.pit?.dispose(); if (this.jets) { this.jg.dispose(); for (const m of this.jets) m.material.dispose(); } }
 }
