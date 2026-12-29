@@ -1,6 +1,6 @@
-# Drift 92
+# Crash 92
 
-Браузерная 3D-игра: 20 машин, 4 большие карты, дрифт, трафик и физика мягких тел. Three.js 0.170.0, сборка esbuild 0.24.0 (версии зафиксированы в package-lock.json).
+Браузерная 3D-игра про аварии: физика мягких тел, 20 машин, 4 большие карты, трафик и дрифт. Three.js 0.170.0, сборка esbuild 0.24.0 (версии зафиксированы в package-lock.json).
 
 ## Запуск
 - **Сайт:** Settings → Pages → Deploy from a branch → `main`, папка `/ (root)`. Игра откроется по адресу `https://pereslavtseva1992-alt.github.io/BeamNGdrive/`.
