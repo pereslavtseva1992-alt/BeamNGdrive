@@ -1,4 +1,5 @@
 // Процедурные кузова: панели строятся по форме из data/shape.js и привязываются к каркасу повреждений.
+import { salonOf } from '../data/salon.js';
 import * as THREE from 'three';
 import { makeShape } from '../data/shape.js';
 import { jetSpots } from '../physics/flight.js';
@@ -6,9 +7,7 @@ const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math
 const COL = { black: [0.035, 0.037, 0.04], seam: [0.01, 0.01, 0.012], dark: [0.09, 0.093, 0.1], chrome: [0.82, 0.84, 0.86], floor: [0.05, 0.05, 0.055], seat: [0.16, 0.05, 0.05], metal: [0.34, 0.35, 0.37], tan: [0.3, 0.26, 0.2], white: [0.9, 0.9, 0.88], amber: [0.95, 0.42, 0.05], bronze: [0.42, 0.28, 0.12], skin: [0.98, 0.66, 0.04], driver: [0.04, 0.2, 0.62] };
 class Buf { constructor() { this.p = []; this.i = []; this.c = []; this.uv = []; } v(p, c, u = 0, v = 0) { this.p.push(p[0], p[1], p[2]); this.c.push(c[0], c[1], c[2]); this.uv.push(u, v); return this.p.length / 3 - 1; } }
 // Место водителя: центр руля и глаза
-export function seatOf(spec) { const S = makeShape(spec), [c0, c1, , c3] = spec.cab; if (spec.bricks) return { x: 0.36, y: spec.gc + 0.62, z: 0.3, eye: [0.36, spec.gc + 0.9, -0.02] }; const x = (S.hw - 0.12) * 0.45, y = S.shoulder(c0) - 0.02, sz = lerp(c0, c3, 0.52), ez = Math.max(sz - 0.02, Math.min(c0 - 0.98, Math.max(sz + 0.02, c1 - 0.75))), z = Math.max(c0 - 0.62, ez + 0.4), dz = Math.max(c0 - 0.49, z + 0.11); return { x, y, z, dz, eye: [x, Math.min(S.H - 0.15, y + 0.27), ez] }; }
-// Руль отдельной сеткой, чтобы крутился вместе с колёсами
-export function buildSteer() { const P = [], C = [], I = [], add = (g, c) => { const o = P.length / 3; P.push(...g.attributes.position.array); for (let i = 0; i < g.attributes.position.count; i++) C.push(...c); for (const i of g.index.array) I.push(i + o); }; add(new THREE.TorusGeometry(0.17, 0.016, 14, 64), COL.black); add(new THREE.TorusGeometry(0.17, 0.0185, 8, 4, 0.35).rotateZ(Math.PI / 2 - 0.175), COL.white); add(new THREE.CylinderGeometry(0.046, 0.056, 0.035, 40).rotateX(Math.PI / 2), COL.dark); for (const a of [0, Math.PI, -Math.PI / 2]) add(new THREE.BoxGeometry(0.13, 0.026, 0.014).translate(0.1, 0, 0).rotateZ(a), COL.dark); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); g.computeVertexNormals(); return g; }
+export function seatOf(spec) { const S = makeShape(spec), [c0, c1, , c3] = spec.cab; if (spec.bricks) return { x: 0.36, y: spec.gc + 0.62, z: 0.3, eye: [0.36, spec.gc + 0.9, -0.02] }; const x = (S.hw - 0.12) * 0.45, y = S.shoulder(c0) - 0.02, sz = lerp(c0, c3, 0.52), ez = Math.max(sz - 0.02, Math.min(c0 - 0.98, Math.max(sz + 0.02, c1 - 0.75))), z = Math.max(Math.min(c0 - 0.62, ez + 0.54), ez + 0.4), dz = Math.max(Math.min(c0 - 0.49, z + 0.13), z + 0.11); return { x, y, z, dz, eye: [x, Math.min(S.H - 0.15, y + 0.27), ez] }; }
 export function buildBody(spec) {
   const S = makeShape(spec), parts = {}, f = new Set(spec.feats), [c0, c1, c2, c3] = spec.cab, H = S.H, wr = spec.wr;
   const buf = (part, mat) => ((parts[part] ||= {})[mat] ||= new Buf());
@@ -94,11 +93,11 @@ export function buildBody(spec) {
   // --- Салон, моторный отсек, днище ---
   const fy = spec.gc + 0.02, iw = S.hw - 0.12, iwN = Math.min(iw, S.hw - spec.ww - 0.12);
   patch(range(-1, 1, 4), range(S.zR + 0.18, S.zF - 0.2, 12), (c, z) => [c * iwN, fy, z], () => ['shell', 'trim', 'floor']);
-  for (const sg of [-1, 1]) patch(range(S.zR + 0.2, S.zF - 0.22, 12), [0, 1], (z, v) => [sg * (z < c0 - 0.05 && z > c3 && Math.abs(z - aF) > Ra + 0.12 && Math.abs(z - aR) > Ra + 0.12 ? S.hw - spec.tumble - 0.1 : iwN * 0.98), lerp(fy, S.shoulder(z) - 0.07, v), z], () => ['shell', 'trim', 'floor']);
+  for (const sg of [-1, 1]) patch(range(S.zR + 0.2, S.zF - 0.22, 12), [0, 1], (z, v) => [sg * (z < c0 - 0.05 && z > c3 && Math.abs(z - aF) > Ra + 0.12 && (z > seatOf(spec).eye[2] - 0.4 || Math.abs(z - aR) > Ra + 0.12) ? Math.min(S.halfW(z), S.hw) - spec.tumble - 0.05 : iwN * 0.98), lerp(fy, S.shoulder(z) - 0.07, v), z], () => ['shell', 'trim', 'floor']);
   patch(range(-1, 1, 4), [0, 1], (c, v) => [c * iwN, lerp(fy, S.shoulder(c0) - 0.04, v), c0 - 0.03], () => ['shell', 'trim', 'floor']);
   patch(range(-1, 1, 4), [0, 1], (c, v) => [c * iwN, lerp(fy, S.shoulder(c3) - 0.05, v), c3 + 0.02], () => ['shell', 'trim', 'floor']);
-  const sy = Math.max(fy + 0.28, S.shoulder(0) - 0.42), sz0 = lerp(c0, c3, 0.52);
-  for (const s of [-1, 1]) { box('shell', 'trim', 'seat', s * iw * 0.45, sy, sz0 + 0.12, 0.46, 0.16, 0.46); box('shell', 'trim', 'seat', s * iw * 0.45, sy + 0.32, sz0 - 0.16, 0.44, 0.58, 0.12, 0.2); }
+  const sy = Math.max(fy + 0.28, S.shoulder(0) - 0.42), sz0 = seatOf(spec).eye[2] - 0.07; COL.salon = new THREE.Color(salonOf(spec).seat).toArray();
+  for (const s of [-1, 1]) { box('shell', 'trim', 'salon', s * iw * 0.45, sy, sz0 + 0.12, 0.46, 0.16, 0.46); box('shell', 'trim', 'salon', s * iw * 0.45, sy + 0.32, sz0 - 0.16, 0.42, 0.56, 0.1, -0.2); }
   { const a = seatOf(spec).dz + 0.05, b = Math.max(a + 0.03, c0 - 0.17); box('shell', 'trim', 'dark', 0, S.shoulder(c0) - 0.10, (a + b) / 2, iw * 1.75, 0.18, b - a); } { const k = seatOf(spec); tube('shell', 'black', [k.x, k.y, k.z], [k.x, k.y - 0.05, k.z + 0.22], 0.025); }
   if (spec.engine === 'front') { box('engine', 'trim', 'metal', 0, fy + 0.30, aF + 0.12, 0.55, 0.42, 0.6, 0, 2); box('engine', 'trim', spec.id === 'zenith' ? 'chrome' : 'seat', 0, fy + 0.53, aF + 0.12, 0.42, 0.06, 0.5); box('shell', 'trim', 'dark', 0, fy + 0.25, S.zF - 0.34, iwN * 1.6, 0.34, 0.05); } else if (spec.engine === 'mid') { box('engine', 'trim', 'metal', 0, fy + 0.32, aR + 0.18, 0.6, 0.42, 0.62, 0, 2); } else box('shell', 'trim', 'dark', 0, fy + 0.3, aF, iwN * 1.6, 0.3, 0.6);
   // --- Световые приборы и решётка ---
