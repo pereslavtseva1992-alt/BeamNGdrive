@@ -2,7 +2,7 @@ import { G } from './vehicle.js';
 import { SUB } from './soft.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 export const STEP = 1 / 120, SLOW_STEP = STEP / 4;
-const N3 = [0, 1, 0];
+const N3 = [0, 1, 0], LC = [0, 0, 0], OP = { n: [0, 0, 0] }, RIM = [[1, 0], [-1, 0], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.5], [-0.7, -0.5]];
 // Точка против препятствий: возвращает глубину и нормаль
 export function probe(map, near, x, y, z, o) {
   let best = 0;
@@ -29,7 +29,7 @@ export class Debris { // оторванные детали, колёса, кон
       let tx = vx - vn * n[0], ty = vy - vn * n[1], tz = vz - vn * n[2]; const tl = Math.hypot(tx, ty, tz) + 1e-6, jt = Math.min(j * 0.5, tl * this.m * 0.4); const jx = j * n[0] - tx / tl * jt, jy = j * n[1] - ty / tl * jt, jz = j * n[2] - tz / tl * jt;
       v[0] += jx * im; v[1] += jy * im; v[2] += jz * im; w[0] += (ry * jz - rz * jy) / I; w[1] += (rz * jx - rx * jz) / I; w[2] += (rx * jy - ry * jx) / I;
     }
-    p[1] += lift * 0.4; const o = { n: [0, 0, 0] }; if (near && probe(map, near, p[0], p[1], p[2], o)) { const vn = v[0] * o.n[0] + v[1] * o.n[1] + v[2] * o.n[2]; if (vn < 0) { v[0] -= 1.4 * vn * o.n[0]; v[1] -= 1.4 * vn * o.n[1]; v[2] -= 1.4 * vn * o.n[2]; } p[0] += o.n[0] * o.d; p[1] += o.n[1] * o.d; p[2] += o.n[2] * o.d; }
+    p[1] += lift * 0.4; const o = { n: [0, 0, 0] }; if (near) for (const [ex, ez] of this.tag === 'wheel' ? [[0, 0], [h[2], 0], [-h[2], 0], [0, h[2]], [0, -h[2]]] : [[0, 0]]) if (probe(map, near, p[0] + ex, p[1], p[2] + ez, o)) { const vn = v[0] * o.n[0] + v[1] * o.n[1] + v[2] * o.n[2]; if (vn < 0) { v[0] -= 1.4 * vn * o.n[0]; v[1] -= 1.4 * vn * o.n[1]; v[2] -= 1.4 * vn * o.n[2]; } p[0] += o.n[0] * o.d; p[1] += o.n[1] * o.d; p[2] += o.n[2] * o.d; }
     const wl = Math.hypot(...w); if (wl > 25) { const k = 25 / wl; w[0] *= k; w[1] *= k; w[2] *= k; } const dm = 1 - dt * (lift > 0 ? 1.6 : 0.2); w[0] *= dm; w[1] *= dm; w[2] *= dm;
     p[0] += v[0] * dt; p[1] += v[1] * dt; p[2] += v[2] * dt; const k = dt / 2; q[0] += k * (w[0] * s + w[1] * z - w[2] * y); q[1] += k * (w[1] * s + w[2] * x - w[0] * z); q[2] += k * (w[2] * s + w[0] * y - w[1] * x); q[3] += k * (-w[0] * x - w[1] * y - w[2] * z); const l = 1 / Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] *= l;
     if (Math.hypot(...v) < 0.25 && wl < 0.5 && lift > 0) { this.still += dt; if (this.still > 0.7) this.sleep = true; } else this.still = 0;
@@ -56,6 +56,7 @@ export class World {
       for (const c of run) c.soft.beams(dt);
       for (const c of run) this.solids(c, dt); for (const p of P) if (p[2].length) { for (const q of p) if (q.sleep) { q.sleep = false; q.idle = 0; run.push(q); this.prepare(q); q.forces(dt, map); } this.touch(p[2], dt); }
       if ((k & 3) === 3) for (const c of run) if (c.near.cyls.length && c.contactsN) this.pillars(c);
+      if (k & 1) for (const c of run) this.tyres(c);
       for (const c of run) c.soft.move(dt);
     }
     for (const c of run) {
@@ -65,6 +66,8 @@ export class World {
     for (const c of cars) if (c.events.length) { for (const e of c.events) { e.car = c; this.events.push(e); } c.events.length = 0; }
     for (const d of this.debris) if (!d.sleep) { d.near = this.nearOf(d.pos, 1, d.near); d.step(h, this.map, d.near); }
     for (const cn of this.cones) { if (cn.d) continue; for (const c of cars) { if (c.sleep) continue; const l = c.toLocal(cn.x, cn.y + 0.3, cn.z, [0, 0, 0]), S = c.shape; if (Math.abs(l[0]) < S.hw + 0.1 && l[2] < S.zF + 0.1 && l[2] > S.zR - 0.1 && l[1] < S.H && l[1] > -0.3) { const v = c.v, k = 1.15; cn.d = new Debris([cn.x, cn.y + 0.36, cn.z], [0, 0, 0, 1], [v[0] * k + (cn.x - c.pos[0]) * 0.8, 1.5 + c.speed * 0.12, v[2] * k + (cn.z - c.pos[2]) * 0.8], [v[2] * 0.7, 1, -v[0] * 0.7], [0.18, 0.34, 0.18], 3, 'cone'); this.debris.push(cn.d); this.events.push({ type: 'cone', pos: [cn.x, cn.y, cn.z], speed: c.speed }); break; } } }
+    // Оторванные колёса отскакивают от машин, а не лежат внутри них
+    for (const d of this.debris) if (d.tag === 'wheel') for (const c of cars) { if (c.sleep || d.t < 0.15 || Math.abs(d.pos[0] - c.pos[0]) > c.radius || Math.abs(d.pos[2] - c.pos[2]) > c.radius) continue; const l = c.toLocal(...d.pos, LC), S = c.shape, r = d.h[1], a = S.hw + r - Math.abs(l[0]), f = Math.min(S.zF + r - l[2], l[2] - S.zR + r); if (a <= 0 || f <= 0 || l[1] < -0.2 || l[1] > 1) continue; const i = a < f ? 0 : 2, s = Math.sign(i ? l[2] - (S.zF + S.zR) / 2 : l[0]) || 1, q = Math.min(a, f), n = [c.R[i] * s, 0, c.R[6 + i] * s], vn = (d.v[0] - c.v[0]) * n[0] + (d.v[2] - c.v[2]) * n[2]; if (c.speed < 0.3 && q < 0.02) continue; d.sleep = false; d.still = 0; const j = Math.max(0, 0.5 - vn * 1.2); for (const k of [0, 2]) { d.v[k] += n[k] * j; d.pos[k] += n[k] * Math.min(q, 0.04); } }
     this.time += h;
   }
   // Раз в 1/120 с отбираются точки, которые могут коснуться земли или препятствий
@@ -88,10 +91,29 @@ export class World {
     const T = c.soft.T, x = c.soft.x, v = c.soft.v, ia = T.sa[i], ib = T.sb[i], a = ia * 3, b = ib * 3, w = T.sw[i], u = 1 - w, vx = v[a] * w + v[b] * u, vy = v[a + 1] * w + v[b + 1] * u, vz = v[a + 2] * w + v[b + 2] * u, vn = vx * nx + vy * ny + vz * nz, ma = T.im[ia] * w, mb = ib === ia ? 0 : T.im[ib] * u, k = 1 / (ma * w + mb * u); c.contactsN++;
     if (vn < 0) { const j = -vn * k, tx = vx - vn * nx, ty = vy - vn * ny, tz = vz - vn * nz, tl = Math.hypot(tx, ty, tz) + 1e-9, f = Math.min(mu * j, tl * k) / tl, jx = j * nx - tx * f, jy = j * ny - ty * f, jz = j * nz - tz * f; v[a] += jx * ma; v[a + 1] += jy * ma; v[a + 2] += jz * ma; if (mb) { v[b] += jx * mb; v[b + 1] += jy * mb; v[b + 2] += jz * mb; }
       if (tl > 1 && tl > c.scrape) { c.scrape = tl; c.scrapeP = [X, Y, Z]; } if (vn < -0.6 && (!c.hit || -vn > c.hit.vn)) c.hit = { vn: -vn, vt: tl, kind, p: [X, Y, Z], n: [nx, ny, nz], other: null }; }
-    const e = Math.min(d, 0.05) * 0.35 * k; x[a] += nx * e * ma; x[a + 1] += ny * e * ma; x[a + 2] += nz * e * ma; if (mb) { x[b] += nx * e * mb; x[b + 1] += ny * e * mb; x[b + 2] += nz * e * mb; }
+    const e = Math.min(d * 0.35, 0.004) * k; x[a] += nx * e * ma; x[a + 1] += ny * e * ma; x[a + 2] += nz * e * ma; if (mb) { x[b] += nx * e * mb; x[b + 1] += ny * e * mb; x[b + 2] += nz * e * mb; }
   }
   // Машина в машину: точки одной против деформированных треугольников обшивки другой
-  detect(A, B, dt) { const out = []; this.cross(A, B, dt, out); this.cross(B, A, dt, out); this.cores(A, B); return out; }
+  detect(A, B, dt) { const out = []; this.cross(A, B, dt, out); this.cross(B, A, dt, out); this.cores(A, B); this.cabin(A, B); this.cabin(B, A); return out; }
+  // Салон — непроходимый объём: всё, что проскочило сквозь обшивку, выталкивается к ближайшей грани. Отдача достаётся клетке салона
+  cabin(A, B) {
+    const TA = A.soft.T, TB = B.soft.T, x = A.soft.x, v = A.soft.v, V = B.soft.v, R = B.R, l = LC, bx = this.cabBox(B), m = 1 / bx.m, I = B.I, kI = B.m * m; let ax = 0, ay = 0, az = 0, wx = B.w[0], wy = B.w[1], wz = B.w[2]; const w0 = [wx, wy, wz]; let hit = false;
+    const point = (X, Y, Z, a, b, w) => {
+      B.toLocal(X, Y, Z, l); const f = bx.z1 - l[2], q = l[2] - bx.z0, s = bx.x1 - l[0], u = l[0] - bx.x0, top = bx.y1 - l[1]; if (f <= 0 || q <= 0 || s <= 0 || u <= 0 || top <= 0 || l[1] < bx.y0) return;
+      let d = f, i = 2, sg = 1; if (q < d) { d = q; sg = -1; } if (s < d) { d = s; i = 0; sg = 1; } if (u < d) { d = u; i = 0; sg = -1; } if (top < d) { d = top; i = 1; sg = 1; }
+      const nx = R[i] * sg, ny = R[3 + i] * sg, nz = R[6 + i] * sg, e = 1 - w, ia = TA.im[a / 3] * w, ib = b === a ? 0 : TA.im[b / 3] * e, rx = X - B.pos[0], ry = Y - B.pos[1], rz = Z - B.pos[2], vx = v[a] * w + v[b] * e - (B.v[0] + ax + wy * rz - wz * ry), vy = v[a + 1] * w + v[b + 1] * e - (B.v[1] + ay + wz * rx - wx * rz), vz = v[a + 2] * w + v[b + 2] * e - (B.v[2] + az + wx * ry - wy * rx), vn = vx * nx + vy * ny + vz * nz, want = Math.min(1, d * 5), push = Math.min(d * 0.06, 0.004) / (ia * w + ib * e); x[a] += nx * push * ia; x[a + 1] += ny * push * ia; x[a + 2] += nz * push * ia; if (ib) { x[b] += nx * push * ib; x[b + 1] += ny * push * ib; x[b + 2] += nz * push * ib; } if (vn >= want) return;
+      const cx = ry * nz - rz * ny, cy = rz * nx - rx * nz, cz = rx * ny - ry * nx, Ix = (I[0] * cx + I[1] * cy + I[2] * cz) * kI, Iy = (I[3] * cx + I[4] * cy + I[5] * cz) * kI, Iz = (I[6] * cx + I[7] * cy + I[8] * cz) * kI, j = (want - vn) / (ia * w + ib * e + m + cx * Ix + cy * Iy + cz * Iz);
+      v[a] += nx * j * ia; v[a + 1] += ny * j * ia; v[a + 2] += nz * j * ia; if (ib) { v[b] += nx * j * ib; v[b + 1] += ny * j * ib; v[b + 2] += nz * j * ib; }
+      ax -= nx * j * m; ay -= ny * j * m; az -= nz * j * m; wx -= Ix * j; wy -= Iy * j; wz -= Iz * j; hit = true; };
+    for (let i = 0; i < TA.ns; i++) { const a = TA.sa[i], b = TA.sb[i], g = TA.G[a]; if (A.soft.deg[a] < 3 || A.soft.deg[b] < 3 || (g > 1 && A.soft.frozen[g])) continue; const p = a * 3, q = b * 3, w = TA.sw[i], u = 1 - w, X = x[p] * w + x[q] * u, Z = x[p + 2] * w + x[q + 2] * u; if (Math.abs(X - B.pos[0]) > bx.r || Math.abs(Z - B.pos[2]) > bx.r) continue; point(X, x[p + 1] * w + x[q + 1] * u, Z, p, q, w); }
+    for (const h of A.wheels) if (h.attached) this.rim(A, h, (X, Y, Z, k) => point(X, Y, Z, k, k, 1));
+    if (!hit) return; const dx = wx - w0[0], dy = wy - w0[1], dz = wz - w0[2]; for (const i of TB.core) { const k = i * 3, X = B.soft.x[k] - B.pos[0], Y = B.soft.x[k + 1] - B.pos[1], Z = B.soft.x[k + 2] - B.pos[2]; V[k] += ax + dy * Z - dz * Y; V[k + 1] += ay + dz * X - dx * Z; V[k + 2] += az + dx * Y - dy * X; }
+  }
+  cabBox(c) { const o = (c.cb ||= { m: c.soft.T.core.reduce((s, i) => s + c.soft.T.m[i], 0) }), l = LC; o.x0 = o.y0 = o.z0 = 9; o.x1 = o.y1 = o.z1 = -9; const r = c.soft.T.rest; for (const i of c.soft.T.core) { if (c.soft.deg[i] < 6) continue; c.local(i, l); for (let q = 0; q < 3; q++) { const e = r[i * 3 + q], out = q === 1 || e - c.com[q] > 0; l[q] = clamp(l[q], e - (out ? 0.6 : 0.1), e + (out ? 0.1 : 0.6)); } if (l[0] < o.x0) o.x0 = l[0]; if (l[0] > o.x1) o.x1 = l[0]; if (l[1] < o.y0) o.y0 = l[1]; if (l[1] > o.y1) o.y1 = l[1]; if (l[2] < o.z0) o.z0 = l[2]; if (l[2] > o.z1) o.z1 = l[2]; } o.r = Math.hypot(Math.max(o.x1, -o.x0), Math.max(o.z1 - c.com[2], c.com[2] - o.z0)) + 0.1; return o; }
+  // Точки на ободе колеса: вперёд, назад и по диагоналям; колесо держится на узле ступицы
+  rim(c, h, f) { const k = c.soft.T.B.hub[h.i] * 3, x = c.soft.x, R = c.R, r = c.spec.wr * 0.94; for (const [a, b] of RIM) f(x[k] + (R[2] * a + R[1] * b) * r, x[k + 1] + (R[5] * a + R[4] * b) * r, x[k + 2] + (R[8] * a + R[7] * b) * r, k); }
+  // Колёса упираются в стены, столбы и камни (бордюры и землю обрабатывает подвеска)
+  tyres(c) { const N = c.near; if (!N.boxes.length && !N.cyls.length && !N.spheres.length) return; const x = c.soft.x, v = c.soft.v; for (const h of c.wheels) if (h.attached) this.rim(c, h, (X, Y, Z, k) => { if (!probe(this.map, N, X, Y, Z, OP) || OP.n[1] > 0.5) return; const n = OP.n, vn = v[k] * n[0] + v[k + 1] * n[1] + v[k + 2] * n[2], j = Math.max(0, -vn), e = Math.min(OP.d, 0.05) * 0.6; if (j) { const q = Math.min(0.3 * j, 1), tx = v[k] - vn * n[0], tz = v[k + 2] - vn * n[2], tl = Math.hypot(tx, tz) + 1e-6, s = Math.min(1, q / tl); v[k] += n[0] * j - tx * s; v[k + 1] += n[1] * j; v[k + 2] += n[2] * j - tz * s; } x[k] += n[0] * e; x[k + 1] += n[1] * e; x[k + 2] += n[2] * e; }); }
   cross(A, B, dt, out) {
     const TA = A.soft.T, TB = B.soft.T, xa = A.soft.x, xb = B.soft.x, va = A.soft.v, vb = B.soft.v, bb = (x, n) => { const o = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (let i = 0; i < n * 3; i += 3) for (let k = 0; k < 3; k++) { const q = x[i + k]; if (q < o[k]) o[k] = q; if (q > o[k + 3]) o[k + 3] = q; } return o; }, a = bb(xa, TA.n), b = bb(xb, TB.n), lo = [0, 1, 2].map((k) => Math.max(a[k], b[k]) - 0.12), hi = [0, 1, 2].map((k) => Math.min(a[k + 3], b[k + 3]) + 0.12); if (lo[0] > hi[0] || lo[1] > hi[1] || lo[2] > hi[2]) return;
     const S = []; for (let i = 0; i < TA.ns; i++) { const p = TA.sa[i] * 3, q = TA.sb[i] * 3, w = TA.sw[i], u = 1 - w, X = xa[p] * w + xa[q] * u, Y = xa[p + 1] * w + xa[q + 1] * u, Z = xa[p + 2] * w + xa[q + 2] * u; if (X > lo[0] && X < hi[0] && Y > lo[1] && Y < hi[1] && Z > lo[2] && Z < hi[2]) S.push(i, X, Y, Z, va[p] * w + va[q] * u, va[p + 1] * w + va[q + 1] * u, va[p + 2] * w + va[q + 2] * u); } if (!S.length) return;
@@ -101,15 +123,16 @@ export class World {
   touch(L, dt) {
     for (const o of L) { const { A, B, i, t, b, n } = o, TA = A.soft.T, TB = B.soft.T, x = A.soft.x, v = A.soft.v, X = B.soft.x, V = B.soft.v, ia = TA.sa[i], ib = TA.sb[i], a = ia * 3, c = ib * 3, w = TA.sw[i], u = 1 - w; let d = 0, vn = 0; const r = [0, 0, 0]; for (let k = 0; k < 3; k++) { let p = x[a + k] * w + x[c + k] * u, q = v[a + k] * w + v[c + k] * u; for (let m = 0; m < 3; m++) { p -= X[t[m] * 3 + k] * b[m]; q -= V[t[m] * 3 + k] * b[m]; } d += p * n[k]; r[k] = q; vn += q * n[k]; } if (d > 0 || vn > 0) { if (d > 0) continue; }
       const ma = TA.im[ia] * w, mb = ia === ib ? 0 : TA.im[ib] * u; let K = ma * w + mb * u; for (let m = 0; m < 3; m++) K += TB.im[t[m]] * b[m] * b[m]; K = 1 / K; A.contactsN++; B.contactsN++; if (vn < 0) { const tl = Math.hypot(r[0] - vn * n[0], r[1] - vn * n[1], r[2] - vn * n[2]) + 1e-9, j = -vn * K, f = Math.min(0.35 * j, tl * K) / tl; for (let k = 0; k < 3; k++) { const J = j * n[k] - (r[k] - vn * n[k]) * f; v[a + k] += J * ma; if (mb) v[c + k] += J * mb; for (let m = 0; m < 3; m++) V[t[m] * 3 + k] -= J * TB.im[t[m]] * b[m]; } if (vn < -0.6 && (!A.hit || -vn > A.hit.vn)) { const p = [x[a], x[a + 1], x[a + 2]]; A.hit = { vn: -vn, vt: tl, kind: 'car', p, n, other: B }; if (!B.hit || -vn > B.hit.vn) B.hit = { vn: -vn, vt: tl, kind: 'car', p, n: [-n[0], -n[1], -n[2]], other: A }; } }
-      const e = Math.min(-d, 0.05) * 0.25 * K; for (let k = 0; k < 3; k++) { x[a + k] += n[k] * e * ma; if (mb) x[c + k] += n[k] * e * mb; for (let m = 0; m < 3; m++) X[t[m] * 3 + k] -= n[k] * e * TB.im[t[m]] * b[m]; } }
+      const e = Math.min(-d * 0.08, 0.001) * K; // раздвигать мягко: резкий сдвиг узлов сжимает балки и подбрасывает машины
+       for (let k = 0; k < 3; k++) { x[a + k] += n[k] * e * ma; if (mb) x[c + k] += n[k] * e * mb; for (let m = 0; m < 3; m++) X[t[m] * 3 + k] -= n[k] * e * TB.im[t[m]] * b[m]; } }
   }
   // Подстраховка: моторы и салоны не проходят друг сквозь друга
   // Столб или дерево останавливается о клетку салона, а не прорезает её насквозь
-  pillars(c) { for (const a of this.balls(c)) for (const q of c.near.cyls) { if (a.p[1] > q.y0 + q.h + 0.2) continue; const dx = a.p[0] - q.x, dz = a.p[2] - q.z, l = Math.hypot(dx, dz) + 1e-6, o = a.r * 0.85 + q.r - l; if (o <= 0) continue; const nx = dx / l, nz = dz / l, vn = a.v[0] * nx + a.v[2] * nz, j = Math.max(0, -vn) + o * 6; for (const i of a.idx) { c.soft.v[i * 3] += nx * j; c.soft.v[i * 3 + 2] += nz * j; } } }
+  pillars(c) { for (const a of this.balls(c)) for (const q of c.near.cyls) { if (a.p[1] > q.y0 + q.h + 0.2) continue; const dx = a.p[0] - q.x, dz = a.p[2] - q.z, l = Math.hypot(dx, dz) + 1e-6, o = a.r * 0.85 + q.r - l; if (o <= 0) continue; const nx = dx / l, nz = dz / l, vn = a.v[0] * nx + a.v[2] * nz, j = Math.max(0, Math.min(1, o * 6) - vn); for (const i of a.idx) { c.soft.v[i * 3] += nx * j; c.soft.v[i * 3 + 2] += nz * j; } } }
   balls(c) { const T = c.soft.T, x = c.soft.x, v = c.soft.v, f = (idx, r) => { const o = [0, 0, 0, 0, 0, 0]; let m = 0; for (const i of idx) { const w = T.m[i]; m += w; for (let k = 0; k < 3; k++) { o[k] += w * x[i * 3 + k]; o[k + 3] += w * v[i * 3 + k]; } } return { idx, r, m, p: o.slice(0, 3).map((q) => q / m), v: o.slice(3).map((q) => q / m) }; }, cab = T.B.cab, h = (k) => [...cab.floor[k], ...cab.floor[k + 1], cab.belt[0][k], cab.belt[1][k], cab.belt[0][k + 1], cab.belt[1][k + 1]]; return [...(c.spec.engine === 'ev' ? [] : [f(T.B.eng, 0.27)]), f(h(0), 0.5), f(h(2), 0.5)]; }
   cores(A, B) {
     const S = (c) => this.balls(c);
-    for (const a of S(A)) for (const b of S(B)) { const d = a.p.map((q, k) => q - b.p[k]), l = Math.hypot(...d), o = a.r + b.r - l; if (o <= 0 || l < 1e-6) continue; const n = (() => { const h = [d[0], d[1] * 0.15, d[2]], q = Math.hypot(...h) + 1e-9; return h.map((v) => v / q); })(), vn = n.reduce((s, q, k) => s + q * (a.v[k] - b.v[k]), 0), im = 1 / a.m + 1 / b.m, j = (Math.max(0, -vn) + o * 4) / im; for (const i of a.idx) for (let k = 0; k < 3; k++) A.soft.v[i * 3 + k] += n[k] * j / a.m; for (const i of b.idx) for (let k = 0; k < 3; k++) B.soft.v[i * 3 + k] -= n[k] * j / b.m; }
+    for (const a of S(A)) for (const b of S(B)) { const d = a.p.map((q, k) => q - b.p[k]), l = Math.hypot(...d), o = a.r + b.r - l; if (o <= 0 || l < 1e-6) continue; const n = (() => { const h = [d[0], d[1] * 0.15, d[2]], q = Math.hypot(...h) + 1e-9; return h.map((v) => v / q); })(), vn = n.reduce((s, q, k) => s + q * (a.v[k] - b.v[k]), 0), im = 1 / a.m + 1 / b.m, j = Math.max(0, Math.min(1, o * 4) - vn) / im; for (const i of a.idx) for (let k = 0; k < 3; k++) A.soft.v[i * 3 + k] += n[k] * j / a.m; for (const i of b.idx) for (let k = 0; k < 3; k++) B.soft.v[i * 3 + k] -= n[k] * j / b.m; }
   }
 }
 // Безопасное место: ищет ближайшую точку, где корпус не пересекает препятствия
