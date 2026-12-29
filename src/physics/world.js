@@ -1,7 +1,7 @@
 import { G } from './vehicle.js';
 import { SUB } from './soft.js';
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-export const STEP = 1 / 120;
+export const STEP = 1 / 120, SLOW_STEP = STEP / 4;
 const N3 = [0, 1, 0];
 // Точка против препятствий: возвращает глубину и нормаль
 export function probe(map, near, x, y, z, o) {
@@ -44,13 +44,14 @@ export class World {
     for (const c of m.cyls) if (Math.abs(p[0] - c.x) < c.r + r && Math.abs(p[2] - c.z) < c.r + r) o.cyls.push(c); for (const c of m.spheres) if (Math.abs(p[0] - c.x) < c.r + r && Math.abs(p[2] - c.z) < c.r + r) o.spheres.push(c); return o;
   }
   // Фиксированный шаг: результат не зависит от частоты кадров
-  advance(dt, max = 6) { this.acc += Math.min(dt, 0.1); let n = 0; while (this.acc >= STEP && n < max) { this.step(); this.acc -= STEP; n++; } if (n === max) this.acc = Math.min(this.acc, STEP); return n; }
-  step() {
-    if (this.traffic) this.traffic.step(STEP);
+  advance(dt, max = 6, h = STEP) { this.acc += Math.min(dt, 0.1); let n = 0; while (this.acc >= h - 1e-9 && n < max) { this.step(h); this.acc -= h; n++; } if (n === max) this.acc = Math.min(this.acc, h); return n; }
+  // h — длина шага; в замедлении шаг короче (SLOW_STEP), а подшаг физики тот же, поэтому движение плавное
+  step(h = STEP) {
+    if (this.traffic) this.traffic.step(h); const sub = Math.round(SUB * h / STEP);
     const cars = (this.live = this.cars.filter((c) => !c.rail)), dt = STEP / SUB, map = this.map;
     for (const c of cars) { c.pairs = cars.filter((o) => o !== c && Math.abs(o.pos[1] - c.pos[1]) < 6 && Math.hypot(o.pos[0] - c.pos[0], o.pos[2] - c.pos[2]) < o.radius + c.radius + 0.4); if (c.sleep && (c.input.throttle || c.input.brake || c.input.hand)) c.sleep = false; }
     const run = cars.filter((c) => !c.sleep); for (const c of run) this.prepare(c); const P = []; for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) { const a = cars[i], b = cars[j]; if (a.pairs.includes(b) && !(a.sleep && b.sleep)) P.push([a, b]); }
-    for (let k = 0; k < SUB; k++) {
+    for (let k = 0; k < sub; k++) {
       if ((k & 3) === 0) { for (const c of run) if (!c.sleep) c.forces(dt * 4, map); for (const p of P) p[2] = this.detect(p[0], p[1], dt * 4); }
       for (const c of run) c.soft.beams(dt);
       for (const c of run) this.solids(c, dt); for (const p of P) if (p[2].length) { for (const q of p) if (q.sleep) { q.sleep = false; q.idle = 0; run.push(q); this.prepare(q); q.forces(dt, map); } this.touch(p[2], dt); }
@@ -58,13 +59,13 @@ export class World {
       for (const c of run) c.soft.move(dt);
     }
     for (const c of run) {
-      c.frame(); c.assess(STEP); const h = c.hit; if (h && h.vn > 1 && this.time - (c.lastHit ?? -9) > 0.09) { c.lastHit = this.time; if (c.isTraffic && h.vn > 1.2 && h.kind !== 'ground') c.bumped = true; this.events.push({ type: 'hit', car: c, other: h.other, kind: h.kind, pos: h.p, n: h.n, speed: h.vn, slide: h.vt }); }
-      if (c.speed < 0.12 && Math.hypot(...c.w) < 0.08 && !c.input.throttle && !c.input.brake) { c.idle += STEP; if (c.idle > 1 && c.parked && c.active <= 0) { c.sleep = true; c.soft.v.fill(0); } } else c.idle = 0;
+      c.frame(); c.assess(h); const q = c.hit; if (q && q.vn > 1 && this.time - (c.lastHit ?? -9) > 0.09) { c.lastHit = this.time; if (c.isTraffic && q.vn > 1.2 && q.kind !== 'ground') c.bumped = true; this.events.push({ type: 'hit', car: c, other: q.other, kind: q.kind, pos: q.p, n: q.n, speed: q.vn, slide: q.vt }); }
+      if (c.speed < 0.12 && Math.hypot(...c.w) < 0.08 && !c.input.throttle && !c.input.brake) { c.idle += h; if (c.idle > 1 && c.parked && c.active <= 0) { c.sleep = true; c.soft.v.fill(0); } } else c.idle = 0;
     }
     for (const c of cars) if (c.events.length) { for (const e of c.events) { e.car = c; this.events.push(e); } c.events.length = 0; }
-    for (const d of this.debris) if (!d.sleep) { d.near = this.nearOf(d.pos, 1, d.near); d.step(STEP, this.map, d.near); }
+    for (const d of this.debris) if (!d.sleep) { d.near = this.nearOf(d.pos, 1, d.near); d.step(h, this.map, d.near); }
     for (const cn of this.cones) { if (cn.d) continue; for (const c of cars) { if (c.sleep) continue; const l = c.toLocal(cn.x, cn.y + 0.3, cn.z, [0, 0, 0]), S = c.shape; if (Math.abs(l[0]) < S.hw + 0.1 && l[2] < S.zF + 0.1 && l[2] > S.zR - 0.1 && l[1] < S.H && l[1] > -0.3) { const v = c.v, k = 1.15; cn.d = new Debris([cn.x, cn.y + 0.36, cn.z], [0, 0, 0, 1], [v[0] * k + (cn.x - c.pos[0]) * 0.8, 1.5 + c.speed * 0.12, v[2] * k + (cn.z - c.pos[2]) * 0.8], [v[2] * 0.7, 1, -v[0] * 0.7], [0.18, 0.34, 0.18], 3, 'cone'); this.debris.push(cn.d); this.events.push({ type: 'cone', pos: [cn.x, cn.y, cn.z], speed: c.speed }); break; } } }
-    this.time += STEP;
+    this.time += h;
   }
   // Раз в 1/120 с отбираются точки, которые могут коснуться земли или препятствий
   prepare(c) {

@@ -58,10 +58,13 @@ export class Vehicle {
   // Сила в точке контакта колеса раздаётся узлам крепления подвески с сохранением силы и момента
   spread(set, px, py, pz, fx, fy, fz) { const l = this.toLocal(px, py, pz, LP), I = set.inv, g0 = I[0][0] + I[0][1] * l[0] + I[0][2] * l[1] + I[0][3] * l[2], g1 = I[1][0] + I[1][1] * l[0] + I[1][2] * l[1] + I[1][3] * l[2], g2 = I[2][0] + I[2][1] * l[0] + I[2][2] * l[1] + I[2][3] * l[2], g3 = I[3][0] + I[3][1] * l[0] + I[3][2] * l[1] + I[3][3] * l[2], r = this.soft.T.rest, E = this.soft.ext; for (const i of set.idx) { const k = i * 3, w = g0 + g1 * r[k] + g2 * r[k + 1] + g3 * r[k + 2]; E[k] += fx * w; E[k + 1] += fy * w; E[k + 2] += fz * w; } }
   reset(x, y, z, yaw) { this.repair(); this.place(x, y, z, yaw); }
-  place(x, y, z, yaw) {
+  // keep: переставить машину вместе с вмятинами (узлы сохраняют форму, оторванные детали остаются лежать)
+  place(x, y, z, yaw, keep = false) {
+    const B = this.soft, T = B.T, old = keep ? Array.from({ length: T.n }, (_, i) => this.local(i, [0, 0, 0])) : null, loose = (i) => T.G[i] > 1 && this.panels[GROUPS[T.G[i]]].state === 2, was = keep ? [B.x.slice(), B.v.slice(), B.anyFrozen] : null;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; this.updR();
     const c = this.com, R = this.R; this.pos = [x + R[2] * c[2], y + c[1] + 0.02, z + R[8] * c[2]];
     for (const w of this.wheels) { w.omega = 0; w.comp = 0; w.steer = 0; } this.steer = 0; this.thr = 0; this.gear = 1; this.shiftT = 0; this.rpm = 900; this.sleep = false; this.idle = 0; this.reverse = false; this.air = 0; this.sx = 0; this.contactsN = 0; this.cat = null; this.sync();
+    if (keep) { let low = 0; for (let i = 0; i < T.n; i++) { const k = i * 3; if (loose(i)) { for (let c = 0; c < 3; c++) { B.x[k + c] = was[0][k + c]; B.v[k + c] = was[1][k + c]; } continue; } const p = this.toWorld(...old[i], LP); for (let c = 0; c < 3; c++) B.x[k + c] = p[c]; if (B.deg[i] > 2) low = Math.min(low, p[1] - y - 0.03); } if (low < 0) { this.pos[1] -= low; for (let i = 0; i < T.n; i++) if (!loose(i)) B.x[i * 3 + 1] -= low; } B.anyFrozen = was[2]; this.active = 40; }
   }
   updR() {
     const [x, y, z, w] = this.q, R = this.R;
@@ -171,7 +174,9 @@ export class Vehicle {
     if (this.cat) { const c = this.cat; c.t -= dt; if (c.t <= 0 || this.input.brake > 0.1 || this.input.hand) this.cat = null; else { const a = clamp((c.v - (v[0] * c.x + v[2] * c.z)) * 5, 0, 8) * this.m; F[0] += c.x * a; F[2] += c.z * a; } }
     const T = this.soft.T, q = 1 / this.m; for (let i = 0; i < T.n; i++) { if (T.G[i] > 1) continue; const k = i * 3, m = T.m[i] * q; E[k] += F[0] * m; E[k + 1] += F[1] * m; E[k + 2] += F[2] * m; }
     { // внутреннее трение металла: гасит дрожь каркаса, не мешая движению машины целиком
-      const X = this.soft.x, V = this.soft.v, k = 1 - Math.exp(-9 * dt), p = this.pos; for (let i = 0; i < T.n; i++) { if (T.G[i] > 1) continue; const j = i * 3, a = X[j] - p[0], b = X[j + 1] - p[1], c = X[j + 2] - p[2]; V[j] -= k * (V[j] - v[0] - w[1] * c + w[2] * b); V[j + 1] -= k * (V[j + 1] - v[1] - w[2] * a + w[0] * c); V[j + 2] -= k * (V[j + 2] - v[2] - w[0] * b + w[1] * a); } }
+      const X = this.soft.x, V = this.soft.v, k = 1 - Math.exp(-9 * dt), p = this.pos; let P0 = 0, P1 = 0, P2 = 0, L0 = 0, L1 = 0, L2 = 0, Ms = 0, A = 1e-6, B = 1e-6, C = 1e-6, D = 0, E2 = 0, H = 0; for (let i = 0; i < T.n; i++) { if (T.G[i] > 1) continue; const j = i * 3, a = X[j] - p[0], b = X[j + 1] - p[1], c = X[j + 2] - p[2]; const d0 = k * (V[j] - v[0] - w[1] * c + w[2] * b), d1 = k * (V[j + 1] - v[1] - w[2] * a + w[0] * c), d2 = k * (V[j + 2] - v[2] - w[0] * b + w[1] * a), m = T.m[i]; V[j] -= d0; V[j + 1] -= d1; V[j + 2] -= d2; Ms += m; P0 += m * d0; P1 += m * d1; P2 += m * d2; L0 += m * (b * d2 - c * d1); L1 += m * (c * d0 - a * d2); L2 += m * (a * d1 - b * d0); A += m * (b * b + c * c); B += m * (a * a + c * c); C += m * (a * a + b * b); D -= m * a * b; E2 -= m * a * c; H -= m * b * c; }
+      // забранный трением импульс возвращается кузову: внутренняя сила не может ни разгонять, ни тормозить машину
+      P0 /= Ms; P1 /= Ms; P2 /= Ms; const c0 = B * C - H * H, c1 = E2 * H - D * C, c2 = D * H - B * E2, q = 1 / (A * c0 + D * c1 + E2 * c2), o0 = q * (c0 * L0 + c1 * L1 + c2 * L2), o1 = q * (c1 * L0 + (A * C - E2 * E2) * L1 + (D * E2 - A * H) * L2), o2 = q * (c2 * L0 + (D * E2 - A * H) * L1 + (A * B - D * D) * L2); for (let i = 0; i < T.n; i++) { if (T.G[i] > 1) continue; const j = i * 3, a = X[j] - p[0], b = X[j + 1] - p[1], c = X[j + 2] - p[2]; V[j] += P0 + o1 * c - o2 * b; V[j + 1] += P1 + o2 * a - o0 * c; V[j + 2] += P2 + o0 * b - o1 * a; } }
     const vf = this.fwd; if (this.panels.hood.state === 1 && vf > 8 && this.soft.mBroken[this.hoodLatch ??= T.mt.findIndex((m) => m.g === 2 && m.kind === 'замок')]) { const l = 0.36 * vf * vf / T.groups[2].length; for (const i of T.groups[2]) { E[i * 3] += ux * l; E[i * 3 + 1] += uy * l; E[i * 3 + 2] += uz * l; } } // набегающий поток поднимает незапертый капот
   }
   // Состояние деталей и агрегатов читается из положения узлов и порванных балок
