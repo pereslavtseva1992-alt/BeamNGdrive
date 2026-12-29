@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CARS, COLORS, DRIVE_RU, carById } from './data/cars.js';
+import { CARS as ALL, COLORS, DRIVE_RU, carById } from './data/cars.js';
 import { getMap, MAPS } from './maps/maps.js';
 import { Vehicle, PANEL_RU } from './physics/vehicle.js';
 import { World, freeSpot, STEP, SLOW_STEP } from './physics/world.js';
@@ -12,6 +12,8 @@ import { Cam } from './render/camera.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
 import { state, save } from './save.js';
+// Порядок в гараже: новинки первыми
+const NEW = ['kubik', 'voltr'], CARS = [...NEW.map(carById), ...ALL.filter((c) => !NEW.includes(c.id))];
 const $ = (i) => document.getElementById(i), root = $('root'), snd = new Sound(), input = new Input(root), cam = new Cam(), grip = { drop() {} };
 const QUAL = { low: { pr: 1, sh: 0, part: 90, tr: 0.55, ph: false }, medium: { pr: 1.5, sh: 1024, part: 180, tr: 0.8, ph: false }, high: { pr: 2, sh: 2048, part: 320, tr: 1, ph: true } };
 let R, Q = QUAL[state.quality], scene, studio, sun, hemi, sView, sVeh, G = null, screen = '', back = 'menu', ts = 1, gi = 0, rot = false, prScale = 1;
