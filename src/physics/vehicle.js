@@ -3,6 +3,7 @@ const TU = { a: 0.15, b: 0.48, c: 0.2, d: 0.5, e: 0.5, f: 0.15 };
 import { SoftBody, matchRotation, GROUPS } from './soft.js';
 import { makeShape } from '../data/shape.js';
 import { Flight } from './flight.js';
+import { Rocket, Frog } from './tricks.js';
 export const G = 9.81;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const B_ = 1.6, C_ = 1.4, PEAK = B_ * C_;
@@ -32,7 +33,7 @@ export class Vehicle {
     const vtop = Math.min(95, Math.cbrt(this.power / (0.6 * spec.cda * 1.0)) * 1.02), v1 = spec.gears === 1 ? vtop : 16.5, wred = this.red * Math.PI / 30;
     this.ratios = Array.from({ length: spec.gears }, (_, i) => wred * spec.wr / (v1 * Math.pow(vtop / v1, spec.gears === 1 ? 0 : i / (spec.gears - 1)))); this.revRatio = spec.gears === 1 ? this.ratios[0] : this.ratios[0] * 1.05;
     this.vtop = vtop;
-    this.buildPanels(); this.flight = spec.fly ? new Flight(this) : null;
+    this.buildPanels(); this.flight = spec.fly ? new Flight(this) : null; this.trick = spec.trick === 'rocket' ? new Rocket(this) : spec.trick === 'frog' ? new Frog(this) : null;
     this.events = []; this.reset(0, 0, 0, 0);
   }
   buildPanels() {
@@ -64,7 +65,7 @@ export class Vehicle {
     const B = this.soft, T = B.T, old = keep ? Array.from({ length: T.n }, (_, i) => this.local(i, [0, 0, 0])) : null, loose = (i) => T.G[i] > 1 && this.panels[GROUPS[T.G[i]]].state === 2, was = keep ? [B.x.slice(), B.v.slice(), B.anyFrozen] : null;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; this.updR();
     const c = this.com, R = this.R; this.pos = [x + R[2] * c[2], y + c[1] + 0.02, z + R[8] * c[2]];
-    for (const w of this.wheels) { w.omega = 0; w.comp = 0; w.steer = 0; } this.steer = 0; this.thr = 0; this.gear = 1; this.shiftT = 0; this.rpm = 900; this.sleep = false; this.idle = 0; this.reverse = false; this.air = 0; this.flight?.reset(); this.sx = 0; this.contactsN = 0; this.cat = null; this.sync();
+    for (const w of this.wheels) { w.omega = 0; w.comp = 0; w.steer = 0; } this.steer = 0; this.thr = 0; this.gear = 1; this.shiftT = 0; this.rpm = 900; this.sleep = false; this.idle = 0; this.reverse = false; this.air = 0; this.flight?.reset(); this.trick?.reset(); this.sx = 0; this.contactsN = 0; this.cat = null; this.sync();
     if (keep) { let low = 0; for (let i = 0; i < T.n; i++) { const k = i * 3; if (loose(i)) { for (let c = 0; c < 3; c++) { B.x[k + c] = was[0][k + c]; B.v[k + c] = was[1][k + c]; } continue; } const p = this.toWorld(...old[i], LP); for (let c = 0; c < 3; c++) B.x[k + c] = p[c]; if (B.deg[i] > 2) low = Math.min(low, p[1] - y - 0.03); } if (low < 0) { this.pos[1] -= low; for (let i = 0; i < T.n; i++) if (!loose(i)) B.x[i * 3 + 1] -= low; } B.anyFrozen = was[2]; this.active = 40; }
   }
   updR() {
@@ -137,7 +138,7 @@ export class Vehicle {
     for (const h of W) {
       if (!h.attached) { h.contact = false; h.load = 0; h.slip = 0; air++; continue; }
       const P = this.toWorld(h.x + h.shift[0], 0, h.z + h.shift[2], tmp); let x = -9; h.contact = false;
-      h.roof = false; if (uy > 0.3) { x = (map.height(P[0], P[2]) - P[1]) / uy; x = (map.height(P[0] + ux * x, P[2] + uz * x) - P[1]) / uy; if (fl) { const r = (fl.ground(map, P[0], P[1] + 0.3, P[2]) - P[1]) / uy; if (r > x + 0.05) { x = r; h.roof = true; } } }
+      h.roof = false; if (uy > 0.3) { x = (map.height(P[0], P[2]) - P[1]) / uy; x = (map.height(P[0] + ux * x, P[2] + uz * x) - P[1]) / uy; if (fl || this.trick) { const r = ((fl || this.trick).ground(map, P[0], P[1] + 0.3, P[2]) - P[1]) / uy; if (r > x + 0.05) { x = r; h.roof = true; } } }
       if (x < -this.droop) { h.compT = -this.droop; } else { h.contact = true; h.compT = Math.min(x, this.bump + 0.10); }
       h.compV = (h.compT - h.comp) / dt; h.comp += clamp(h.compT - h.comp, -3.5 * dt, 60 * dt);
       h.cp[0] = P[0] + ux * h.comp; h.cp[1] = P[1] + uy * h.comp; h.cp[2] = P[2] + uz * h.comp; h.x_ = x;
@@ -170,7 +171,7 @@ export class Vehicle {
       this.spread(sets[i], cx, cy, cz, nx * N, ny * N, nz * N);
       const up = 0.32 * s.cg; this.spread(sets[i], cx + ux * up, cy + uy * up, cz + uz * up, fx * Fx + sx * Fy, fy * Fx + sy * Fy, fz * Fx + sz * Fy);
     }
-    this.air = air; fl?.step(dt, map);
+    this.air = air; fl?.step(dt, map); this.trick?.step(dt, map);
     const sp = this.speed, dr = 0.6 * s.cda * sp; F[0] -= v[0] * dr; F[1] -= v[1] * dr; F[2] -= v[2] * dr; if (air < 3) { const df = 0.6 * s.df * sp * sp; F[0] -= ux * df; F[1] -= uy * df; F[2] -= uz * df; }
     if (this.cat) { const c = this.cat; c.t -= dt; if (c.t <= 0 || this.input.brake > 0.1 || this.input.hand) this.cat = null; else { const a = clamp((c.v - (v[0] * c.x + v[2] * c.z)) * 5, 0, 8) * this.m; F[0] += c.x * a; F[2] += c.z * a; } }
     const T = this.soft.T, q = 1 / this.m; for (let i = 0; i < T.n; i++) { if (T.G[i] > 1) continue; const k = i * 3, m = T.m[i] * q; E[k] += F[0] * m; E[k + 1] += F[1] * m; E[k + 2] += F[2] * m; }

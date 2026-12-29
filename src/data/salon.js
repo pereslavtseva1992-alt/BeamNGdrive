@@ -11,7 +11,7 @@ const KIND = {
   brick: { dash: 'brick', wheel: 'brick', gauge: 'brick', screen: 'none', vents: 'none', shift: 'none', seats: 'brick', main: '#8f959b', seat: '#2453b8', trim: '#ffcf26', tex: null, liner: '#2b2c30' },
 };
 const CAR = {
-  kubik: ['brick', { acc: '#ffcf26' }],
+  kubik: ['brick', { acc: '#ffcf26' }], rocket: ['super', { acc: '#ff5a1f', seat: '#8e2a1c' }], frog: ['sport', { acc: '#ffd23f', seat: '#2f7d32', main: '#26352a' }],
   voltr: ['ev', { acc: '#ff3b30', seat: '#b3222e', main: '#d8d6d2' }], volt: ['ev', { acc: '#27c4ff' }],
   k92: ['sport', { acc: '#e0302a' }], s15: ['sport', { acc: '#27b5cc', seat: '#29545c' }], nova: ['sport', { acc: '#f2c21a', seat: '#6d5f27' }], kite: ['sport', { acc: '#e8761a', main: '#3d434a', trim: '#e8761a' }],
   aerovr: ['super', { acc: '#3d8bff', seat: '#c9ccd2' }], blitz: ['super', { acc: '#a4d020', seat: '#5d7420' }],

@@ -1,4 +1,4 @@
-// Автопроверки физики: 22 машины × сценарии. Результат: tests/results.json
+// Автопроверки физики: 24 машины × сценарии. Результат: tests/results.json
 import { writeFileSync } from 'fs'; import { CARS, carById } from '../src/data/cars.js'; import { getMap, MAPS } from '../src/maps/maps.js'; import { Vehicle } from '../src/physics/vehicle.js'; import { probe, World, STEP, SLOW_STEP } from '../src/physics/world.js'; import { Traffic } from '../src/physics/traffic.js'; import { buildBody } from '../src/render/carbody.js'; import { layBricks } from '../src/data/bricks.js';
 // Без аргументов машины делятся на части и считаются параллельно; часть k/n — в отдельном процессе, общие проверки — «common»
 import { spawn } from 'child_process'; import { fileURLToPath } from 'url'; import { availableParallelism } from 'os';
