@@ -1215,8 +1215,8 @@
   "city": {
    "spawnHits": 0,
    "selfCrash": 0,
-   "hits": "4/5",
-   "minUp": 1
+   "hits": "6/6",
+   "minUp": 0.99
   },
   "route": {
    "spawnHits": 0,
